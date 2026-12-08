@@ -1,0 +1,46 @@
+name: farm-monitor
+
+on:
+  schedule:
+    - cron: '0 5 * * *'      # daily 05:00 UTC = 07:00 Cairo
+  workflow_dispatch:          # manual run from the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: farm-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install --quiet --no-input requests numpy rasterio
+
+      - name: Run the daily farm check
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_D1_DB_ID: ${{ secrets.CF_D1_DB_ID }}
+        run: python monitor.py
+
+      - name: Commit results
+        run: |
+          git config user.name  "gharsmeez-monitor"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          if git diff --staged --quiet; then
+            echo "no change"
+          else
+            git commit -m "monitor: $(date -u +%F)"
+            git push
+          fi
