@@ -440,7 +440,10 @@ def report_ar(result, prev):
 
 # ---------------------------------------------------------------- main
 def farm_key(who, farm_id):
-    return hashlib.sha1(f"{who}:{farm_id}".encode()).hexdigest()[:16]
+    """The farm's own id, cleaned up. No phone, no username, no name in the file name,
+    so the app can build the same path straight from the farm it has open."""
+    key = re.sub(r"[^A-Za-z0-9_-]", "", str(farm_id))[:48]
+    return key or hashlib.sha1(str(farm_id).encode()).hexdigest()[:16]
 
 
 def main():
