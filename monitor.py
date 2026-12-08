@@ -496,6 +496,9 @@ def main():
         print(f"{key}: {res['scene']['date']} cloud {res['scene']['cloud']} mean NDVI {res['farmMean']} zones {len(res['zones'])}")
         done += 1
 
+    # keep the index in step with the files that actually exist
+    live = {f[:-5] for f in os.listdir(OUT_DIR) if f.endswith(".json") and f != "index.json"}
+    index = {k: v for k, v in index.items() if k in live}
     with open(index_path, "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False, indent=1)
     print(f"done: {done} farm(s) updated, {len(registry)} checked")
