@@ -22,6 +22,7 @@ a Cloudflare API token that only needs D1 read on that database.
 import json
 import math
 import os
+import re
 import sys
 import hashlib
 import datetime as dt
