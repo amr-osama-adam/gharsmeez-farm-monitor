@@ -1,0 +1,119 @@
+{
+ "farm": "48782e68aa5023e8",
+ "scenes": [
+  {
+   "mode": "area",
+   "scene": {
+    "date": "2026-12-03",
+    "cloud": 38.366088,
+    "clear": 1.0,
+    "id": "S2C_36RUV_20261203_0_L2A"
+   },
+   "farmMean": 0.086,
+   "zones": [
+    {
+     "key": "nw",
+     "name": "شمال غرب",
+     "ndvi": 0.073,
+     "ndmi": -0.094,
+     "ndre": 0.047,
+     "flag": "weak",
+     "pixels": 25,
+     "areaFeddan": 0.6
+    },
+    {
+     "key": "n",
+     "name": "شمال",
+     "ndvi": 0.076,
+     "ndmi": -0.093,
+     "ndre": 0.012,
+     "flag": "nitrogen",
+     "pixels": 20,
+     "areaFeddan": 0.48
+    },
+    {
+     "key": "ne",
+     "name": "شمال شرق",
+     "ndvi": 0.061,
+     "ndmi": -0.084,
+     "ndre": 0.038,
+     "flag": "weak",
+     "pixels": 25,
+     "areaFeddan": 0.6
+    },
+    {
+     "key": "w",
+     "name": "غرب",
+     "ndvi": 0.07,
+     "ndmi": -0.089,
+     "ndre": 0.001,
+     "flag": "nitrogen",
+     "pixels": 20,
+     "areaFeddan": 0.48
+    },
+    {
+     "key": "c",
+     "name": "وسط",
+     "ndvi": 0.08,
+     "ndmi": -0.202,
+     "ndre": -0.058,
+     "flag": "dry",
+     "pixels": 16,
+     "areaFeddan": 0.38
+    },
+    {
+     "key": "e",
+     "name": "شرق",
+     "ndvi": 0.092,
+     "ndmi": -0.079,
+     "ndre": 0.052,
+     "flag": "ok",
+     "pixels": 20,
+     "areaFeddan": 0.48
+    },
+    {
+     "key": "sw",
+     "name": "جنوب غرب",
+     "ndvi": 0.086,
+     "ndmi": -0.112,
+     "ndre": 0.033,
+     "flag": "ok",
+     "pixels": 25,
+     "areaFeddan": 0.6
+    },
+    {
+     "key": "s",
+     "name": "جنوب",
+     "ndvi": 0.095,
+     "ndmi": -0.067,
+     "ndre": 0.011,
+     "flag": "ok",
+     "pixels": 20,
+     "areaFeddan": 0.48
+    },
+    {
+     "key": "se",
+     "name": "جنوب شرق",
+     "ndvi": 0.138,
+     "ndmi": -0.051,
+     "ndre": 0.083,
+     "flag": "ok",
+     "pixels": 25,
+     "areaFeddan": 0.6
+    }
+   ],
+   "report": {
+    "head": "صورة يوم 2026-12-03 — السحاب 38٪",
+    "lines": [
+     "المزرعة كلها واطية في الصورة (متوسط NDVI 0.086) — الأرض غالبًا فاضية أو الزرع لسه صغير، فالأرقام دي عن التربة أكتر منها عن الزرع",
+     "الجزء شمال شرق صحة الزرع فيه أقل من باقي المزرعة بـ 29٪",
+     "مؤشرات وسط أضعف في رطوبة الورقة (NDMI) من باقي المزرعة — راجع الري هناك الأول",
+     "مؤشرات شمال و غرب بتقول احتمال نقص تسميد نيتروجيني: NDVI و NDRE الاتنين أقل من باقي المزرعة"
+    ],
+    "foot": "ده مؤشر مبدئي من صور Sentinel-2 بدقة ١٠ متر، ومحتاج معاينة على الأرض قبل أي قرار.",
+    "source": "Contains modified Copernicus Sentinel data 2026"
+   },
+   "updated": "2026-12-08T18:11:15+00:00"
+  }
+ ]
+}
