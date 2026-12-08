@@ -57,29 +57,49 @@ def load_registry():
     account = os.environ["CF_ACCOUNT_ID"]
     db = os.environ["CF_D1_DB_ID"]
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{db}/query"
-    res = requests.post(
-        url,
-        headers={"Authorization": f"Bearer {token}", "content-type": "application/json"},
-        json={"sql": "SELECT phone, data FROM bak1"},
-        timeout=90,
-    )
-    res.raise_for_status()
-    payload = res.json()
-    if not payload.get("success"):
-        raise RuntimeError(f"D1 query failed: {payload.get('errors')}")
+
+    def d1(sql):
+        res = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {token}", "content-type": "application/json"},
+            json={"sql": sql},
+            timeout=120,
+        )
+        res.raise_for_status()
+        payload = res.json()
+        if not payload.get("success"):
+            raise RuntimeError(f"D1 query failed: {payload.get('errors')}")
+        return payload["result"][0]["results"]
+
+    # The app keeps the working copy in `usync` (one row per username, newest wins)
+    # and full backups in `bak1` (one row per phone). Read both, newest first.
+    rows = []
+    for row in d1("SELECT u AS who, data, ts FROM usync ORDER BY ts DESC"):
+        rows.append(("user", row["who"], row["data"], row.get("ts") or 0))
+    for row in d1("SELECT phone AS who, data, ts FROM bak1 ORDER BY ts DESC"):
+        rows.append(("phone", row["who"], row["data"], row.get("ts") or 0))
+    rows.sort(key=lambda r: r[3], reverse=True)
 
     out = []
-    for row in payload["result"][0]["results"]:
-        phone = row["phone"]
+    seen = set()
+    for kind, who, blob, ts in rows:
+        if not who:
+            continue
         try:
-            data = json.loads(row["data"])
+            data = json.loads(blob)
         except Exception:
             continue
         farms = data.get("farms") or []
         extra = data.get("plots") or []
         for farm in farms:
-            plots = list(farm.get("plots") or []) + [p for p in extra if str(p.get("farmId")) == str(farm.get("id"))]
-            out.append({"phone": phone, "farm": farm, "plots": plots})
+            if farm.get("archived"):
+                continue
+            fid = farm.get("id")
+            if not fid or (who, fid) in seen:
+                continue
+            seen.add((who, fid))
+            plots = list(farm.get("plots") or []) + [p for p in extra if str(p.get("farmId")) == str(fid)]
+            out.append({"who": who, "kind": kind, "farm": farm, "plots": plots, "ts": ts})
     return out
 
 
@@ -134,15 +154,20 @@ def to_utm(lat, lon):
     return x, y
 
 
-def build_zones(plots):
-    mapped = [(p, points_of(p)) for p in plots]
-    mapped = [(p, q) for p, q in mapped if q]
-    if len(mapped) >= 2:
-        return [{"key": f"p{i}", "name": (p.get("name") or f"حوشة {i+1}"), "poly": q}
-                for i, (p, q) in enumerate(mapped)], [q for _, q in mapped], "plots"
-    if not mapped:
-        return [], [], "none"
-    poly = mapped[0][1]
+FEDDAN_M2 = 4200.83
+
+
+def square_around(lat, lon, area_feddan):
+    """The farm as a square of its own area, centred on the farm's location."""
+    side = math.sqrt(max(float(area_feddan), 0.05) * FEDDAN_M2)
+    half = side / 2.0
+    dlat = half / 110574.0
+    dlon = half / (111320.0 * math.cos(math.radians(lat)))
+    return [(lat - dlat, lon - dlon), (lat - dlat, lon + dlon),
+            (lat + dlat, lon + dlon), (lat + dlat, lon - dlon)]
+
+
+def grid_over(poly):
     w, s, e, n = bbox_of([poly])
     cells = []
     for key, name, r, c in GRID:
@@ -165,7 +190,33 @@ def build_zones(plots):
                     hits[cell["key"]] += 1
                     break
     keep = [c for c in cells if total and hits[c["key"]] / total >= 0.10]
-    return keep, [poly], "grid"
+    return keep
+
+
+def build_zones(plots, farm=None):
+    mapped = [(p, points_of(p)) for p in plots]
+    mapped = [(p, q) for p, q in mapped if q]
+    if len(mapped) >= 2:
+        return [{"key": f"p{i}", "name": (p.get("name") or f"حوشة {i+1}"), "poly": q}
+                for i, (p, q) in enumerate(mapped)], [q for _, q in mapped], "plots"
+    if len(mapped) == 1:
+        poly = mapped[0][1]
+        return grid_over(poly), [poly], "grid"
+
+    # No drawn boundary (the usual case in the app): the farm is its own area
+    # around the location the owner pinned, split into the same 3x3 zones.
+    if farm:
+        try:
+            lat = float(farm.get("lat"))
+            lon = float(farm.get("lon") if farm.get("lon") is not None else farm.get("lng"))
+            area = float(farm.get("area") or 0)
+        except (TypeError, ValueError):
+            return [], [], "none"
+        if area <= 0:
+            return [], [], "none"
+        poly = square_around(lat, lon, area)
+        return grid_over(poly), [poly], "area"
+    return [], [], "none"
 
 
 # ---------------------------------------------------------------- imagery
@@ -192,8 +243,8 @@ def read_window(href, bounds, band_index=1):
             return arr
 
 
-def analyse(plots, today=None):
-    zones, polys, mode = build_zones(plots)
+def analyse(plots, farm=None, today=None):
+    zones, polys, mode = build_zones(plots, farm)
     if not zones:
         return None
     w, s, e, n = bbox_of(polys)
@@ -302,10 +353,6 @@ def analyse(plots, today=None):
         ndmi = st["ndmi"] / st["ndmi_n"] if st["ndmi_n"] else None
         ndre = st["ndre"] / st["ndre_n"] if st["ndre_n"] else None
         flag = "ok"
-        if ndvi < mean * 0.85:
-            flag = "weak"
-        if ndvi < mean * 0.85 and ndre is not None and ndre < 0.2:
-            flag = "nitrogen"
         out.append({
             "key": z["key"], "name": z["name"],
             "ndvi": round(ndvi, 3),
@@ -315,6 +362,25 @@ def analyse(plots, today=None):
             "pixels": st["n"],
             "areaFeddan": round(st["n"] * 100 / FEDDAN, 2),
         })
+
+    # Flags compare each zone with the rest of the same farm on the same image,
+    # not with a fixed number: the same NDVI means different things in December
+    # and in June, and on a young field and an old one.
+    def _mean(key):
+        vals = [z[key] for z in out if z.get(key) is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    m_ndvi, m_ndre, m_ndmi = _mean("ndvi"), _mean("ndre"), _mean("ndmi")
+    for z in out:
+        if z["ndvi"] is None:
+            continue
+        weak = m_ndvi is not None and z["ndvi"] < m_ndvi * 0.9
+        if weak:
+            z["flag"] = "weak"
+        if weak and m_ndre and z["ndre"] is not None and z["ndre"] < m_ndre * 0.9:
+            z["flag"] = "nitrogen"
+        if m_ndmi is not None and z["ndmi"] is not None and z["ndmi"] < m_ndmi - 0.04:
+            z["flag"] = "dry" if z["flag"] == "ok" else z["flag"]
 
     return {
         "mode": mode,
@@ -329,10 +395,19 @@ def analyse(plots, today=None):
     }
 
 
+def _names(zs, limit=3):
+    names = [z["name"] for z in zs]
+    if len(names) > limit:
+        return " و ".join(names[:limit]) + f" وغيرها ({len(names)} منطقة)"
+    return " و ".join(names)
+
+
 def report_ar(result, prev):
     zs = result["zones"]
     mean = result["farmMean"]
     lines = []
+    if mean is not None and mean < 0.2:
+        lines.append(f"المزرعة كلها واطية في الصورة (متوسط NDVI {mean}) — الأرض غالبًا فاضية أو الزرع لسه صغير، فالأرقام دي عن التربة أكتر منها عن الزرع")
     weak = [z for z in zs if z["ndvi"] is not None and z["ndvi"] < mean * 0.85]
     if weak:
         w = min(weak, key=lambda z: z["ndvi"])
@@ -342,13 +417,13 @@ def report_ar(result, prev):
         declining = [z for z in zs if z["ndvi"] is not None and prev_z.get(z["key"], {}).get("ndvi")
                      and z["ndvi"] < prev_z[z["key"]]["ndvi"] * 0.9]
         if declining:
-            lines.append("في تراجع في صحة الزرع في " + " و ".join(z["name"] for z in declining) + " عن آخر صورة سليمة")
-    thirst = [z for z in zs if z["ndvi"] is not None and z["ndvi"] < 0.1 and z["ndmi"] is not None and z["ndmi"] < 0.15]
+            lines.append("في تراجع في صحة الزرع في " + _names(declining) + " عن آخر صورة سليمة")
+    thirst = [z for z in zs if z["flag"] == "dry"]
     if thirst:
-        lines.append("مؤشرات " + " و ".join(z["name"] for z in thirst) + " تشير لاحتمال عطش — راجع الري في الجزء ده")
+        lines.append("مؤشرات " + _names(thirst) + " أضعف في رطوبة الورقة (NDMI) من باقي المزرعة — راجع الري هناك الأول")
     nitro = [z for z in zs if z["flag"] == "nitrogen"]
     if nitro:
-        lines.append("مؤشرات " + " و ".join(z["name"] for z in nitro) + " تشير لاحتمال نقص تسميد نيتروجيني: NDVI منخفض مع NDRE منخفض")
+        lines.append("مؤشرات " + _names(nitro) + " بتقول احتمال نقص تسميد نيتروجيني: NDVI و NDRE الاتنين أقل من باقي المزرعة")
     if not lines:
         spread = max((abs(z["ndvi"] - mean) for z in zs if z["ndvi"] is not None), default=0)
         lines.append("الزرع متجانس وحالته مستقرة في كل المناطق" if spread < 0.06
@@ -364,8 +439,8 @@ def report_ar(result, prev):
 
 
 # ---------------------------------------------------------------- main
-def farm_key(phone, farm_id):
-    return hashlib.sha1(f"{phone}:{farm_id}".encode()).hexdigest()[:16]
+def farm_key(who, farm_id):
+    return hashlib.sha1(f"{who}:{farm_id}".encode()).hexdigest()[:16]
 
 
 def main():
@@ -377,13 +452,15 @@ def main():
             index = json.load(fh)
 
     registry = load_registry()
+    cap = int(os.environ.get("MONITOR_MAX", "0") or 0)
+    if cap:
+        registry = registry[:cap]
+    print(f"registry: {len(registry)} farm(s)")
     done = 0
     for entry in registry:
         farm = entry["farm"]
         plots = [p for p in entry["plots"] if points_of(p)]
-        if not plots:
-            continue
-        key = farm_key(entry["phone"], farm.get("id"))
+        key = farm_key(entry["who"], farm.get("id"))
         path = os.path.join(OUT_DIR, f"{key}.json")
         hist = {"farm": key, "scenes": []}
         if os.path.exists(path):
@@ -391,12 +468,15 @@ def main():
                 hist = json.load(fh)
         prev = hist["scenes"][-1] if hist.get("scenes") else None
         try:
-            res = analyse(plots)
+            res = analyse(plots, farm)
         except LookupError as exc:
-            print(f"{farm.get('name')}: {exc} (nothing stored)")
+            print(f"{key}: {exc} (nothing stored)")
             continue
         except Exception as exc:
-            print(f"{farm.get('name')}: failed {exc}", file=sys.stderr)
+            print(f"{key}: failed {exc}", file=sys.stderr)
+            continue
+        if not res:
+            print(f"{key}: no usable geometry (no boundary, no area), skipped")
             continue
         res["report"] = report_ar(res, prev)
         res["updated"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -409,7 +489,7 @@ def main():
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(hist, fh, ensure_ascii=False, indent=1)
         index[key] = {"date": res["scene"]["date"], "ndvi": res["farmMean"]}
-        print(f"{farm.get('name')}: {res['scene']['date']} cloud {res['scene']['cloud']} mean NDVI {res['farmMean']}")
+        print(f"{key}: {res['scene']['date']} cloud {res['scene']['cloud']} mean NDVI {res['farmMean']} zones {len(res['zones'])}")
         done += 1
 
     with open(index_path, "w", encoding="utf-8") as fh:
