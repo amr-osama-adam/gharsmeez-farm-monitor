@@ -16,12 +16,12 @@ Every day at 05:00 UTC (07:00 Cairo) the workflow:
 
 ## Output
 
-`data/<farm_key>.json` — `farm_key = sha1("<phone>:<farm_id>")[:16]`, computed from the
-customer's own local data, so the app can derive the key without the server knowing it.
-No phone number, farm name or coordinates are written to this repo.
+`data/<farm_id>.json` — the farm's own id from the app, so the app can build the URL
+directly from the farm it has open. No phone number, username, farm name or coordinates
+are written to this repo.
 
 ```json
-{"farm":"<key>","scenes":[{"scene":{"date":"2026-12-06","cloud":22.1,"clear":0.97},
+{"farm":"<farm_id>","scenes":[{"scene":{"date":"2026-12-06","cloud":22.1,"clear":0.97},
  "farmMean":0.57,"zones":[{"key":"n","name":"شمال","ndvi":0.428,"ndmi":0.122,"ndre":0.258,"flag":"weak"}],
  "report":{"head":"...","lines":["..."],"foot":"...","source":"..."}}]}
 ```
