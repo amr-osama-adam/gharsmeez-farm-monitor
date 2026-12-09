@@ -2,7 +2,7 @@ name: farm-monitor
 
 on:
   schedule:
-    - cron: '0 5 * * *'      # daily 05:00 UTC = 07:00 Cairo
+    - cron: '17 5 * * *'     # daily 05:17 UTC = 07:17 Cairo (off the top of the hour: GitHub delays or drops :00 schedules)
   workflow_dispatch:          # manual run from the Actions tab
 
 permissions:
