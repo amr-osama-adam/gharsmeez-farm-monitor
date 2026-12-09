@@ -480,7 +480,10 @@ def main():
             print(f"{key}: failed {exc}", file=sys.stderr)
             continue
         if not res:
-            print(f"{key}: no usable geometry (no boundary, no area), skipped")
+            has_loc = (farm.get("lat") not in (None, "") and
+                       (farm.get("lon") not in (None, "") or farm.get("lng") not in (None, "")))
+            why = "no location set on the farm (lat/lon empty), so there is no field to read" if not has_loc                 else "no area recorded for the farm"
+            print(f"{key}: skipped - {why}")
             continue
         res["report"] = report_ar(res, prev)
         res["updated"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
